@@ -4,3 +4,10 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+base.path = "../base"
+worker = {path = "../worker", optional = true}
+macroquad = "0.4.14"
+libloading = "0.9.0"
+
+[features]
+staticlink = ["dep:worker"]
