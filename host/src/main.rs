@@ -12,6 +12,8 @@ impl base::Context for ContextImpl {
 
 #[cfg(not(feature = "staticlink"))]
 mod wrapper {
+    use std::time::SystemTime;
+
     pub unsafe extern "C" fn __cxa_thread_atexit_impl() {}
 
     #[allow(improper_ctypes_definitions)]
@@ -19,18 +21,31 @@ mod wrapper {
 
     pub struct Worker {
         update_func: UpdateFuncT,
+        #[expect(unused)]
         lib: libloading::Library,
+        creation_time: SystemTime,
     }
 
     impl Worker {
-        pub fn new() -> Self {
+        fn path() -> String {
             let host_src = std::env::var("CARGO_MANIFEST_DIR").unwrap();
-            let path = format!("{host_src}/../target/debug/libworker.so");
+            format!("{host_src}/../target/debug/libworker.so")
+        }
+
+        fn creation_time() -> SystemTime {
+            std::fs::metadata(Self::path()).unwrap().created().unwrap()
+        }
+
+        pub fn new() -> Self {
             unsafe {
-                let lib = libloading::Library::new(path).unwrap();
+                let lib = libloading::Library::new(Self::path()).unwrap();
                 let symb: libloading::Symbol<UpdateFuncT> = lib.get(b"hot_update").unwrap();
                 let update_func = *symb.into_raw();
-                Self { lib, update_func }
+                Self {
+                    lib,
+                    update_func,
+                    creation_time: Self::creation_time(),
+                }
             }
         }
 
@@ -38,13 +53,42 @@ mod wrapper {
             (self.update_func)(context)
         }
     }
+
+    pub struct WorkerWrapper {
+        inner: Option<Worker>,
+    }
+
+    impl WorkerWrapper {
+        pub fn new() -> Self {
+            Self {
+                inner: Some(Worker::new()),
+            }
+        }
+
+        pub fn refresh(&mut self) {
+            let old = self.inner.as_ref().unwrap().creation_time;
+            let new = Worker::creation_time();
+            if new > old {
+                // first drop (and thereby unload) the old library
+                self.inner = None;
+                // then we can load a fresh one
+                self.inner = Some(Worker::new());
+            }
+        }
+
+        pub fn update(&mut self, context: &mut dyn base::Context) {
+            self.refresh();
+            let worker = self.inner.as_mut().unwrap();
+            worker.update(context);
+        }
+    }
 }
 
 #[cfg(feature = "staticlink")]
 mod wrapper {
-    pub struct Worker {}
+    pub struct WorkerWrapper {}
 
-    impl Worker {
+    impl WorkerWrapper {
         pub fn new() -> Self {
             Self {}
         }
@@ -58,7 +102,7 @@ mod wrapper {
 #[macroquad::main("MyGame")]
 async fn main() {
     let context = &mut ContextImpl {};
-    let mut worker = wrapper::Worker::new();
+    let mut worker = wrapper::WorkerWrapper::new();
     loop {
         clear_background(WHITE);
 
