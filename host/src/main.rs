@@ -1,3 +1,4 @@
+use base::Input;
 use macroquad::prelude::*;
 
 struct ContextImpl {}
@@ -7,6 +8,15 @@ impl base::Context for ContextImpl {
         let size = 30.0;
         let color = BLACK;
         draw_text(text, x, y, size, color);
+    }
+
+    fn is_pressed(&self, input: Input) -> bool {
+        match input {
+            Input::Left => is_key_pressed(KeyCode::A),
+            Input::Right => is_key_pressed(KeyCode::D),
+            Input::Up => is_key_pressed(KeyCode::W),
+            Input::Down => is_key_pressed(KeyCode::S),
+        }
     }
 }
 
