@@ -34,9 +34,17 @@ mod wrapper {
     #[allow(improper_ctypes_definitions)]
     type CreateFuncT = extern "C" fn() -> PersistWrapper;
 
+    #[allow(improper_ctypes_definitions)]
+    type AfterReloadFuncT = extern "C" fn(state: &mut PersistWrapper);
+
+    #[allow(improper_ctypes_definitions)]
+    type BeforeReloadFuncT = extern "C" fn(state: &mut PersistWrapper);
+
     pub struct Worker {
         update_func: UpdateFuncT,
         create_func: CreateFuncT,
+        before_reload_func: BeforeReloadFuncT,
+        after_reload_func: AfterReloadFuncT,
         #[expect(unused)]
         lib: libloading::Library,
         creation_time: SystemTime,
@@ -59,10 +67,17 @@ mod wrapper {
                 let update_func = *symb.into_raw();
                 let symb: libloading::Symbol<CreateFuncT> = lib.get(b"hot_create").unwrap();
                 let create_func = *symb.into_raw();
+                let symb: libloading::Symbol<AfterReloadFuncT> = lib.get(b"after_reload").unwrap();
+                let after_reload_func = *symb.into_raw();
+                let symb: libloading::Symbol<BeforeReloadFuncT> =
+                    lib.get(b"before_reload").unwrap();
+                let before_reload_func = *symb.into_raw();
                 Self {
                     lib,
                     update_func,
                     create_func,
+                    after_reload_func,
+                    before_reload_func,
                     creation_time: Self::creation_time(),
                 }
             }
@@ -92,10 +107,13 @@ mod wrapper {
             let old = self.inner.as_ref().unwrap().creation_time;
             let new = Worker::creation_time();
             if new > old {
+                (self.inner.as_ref().unwrap().before_reload_func)(&mut self.state);
                 // first drop (and thereby unload) the old library
                 self.inner = None;
                 // then we can load a fresh one
-                self.inner = Some(Worker::new());
+                let worker = Worker::new();
+                (worker.after_reload_func)(&mut self.state);
+                self.inner = Some(worker);
             }
         }
 
