@@ -24,13 +24,19 @@ impl base::Context for ContextImpl {
 mod wrapper {
     use std::time::SystemTime;
 
+    use base::PersistWrapper;
+
     pub unsafe extern "C" fn __cxa_thread_atexit_impl() {}
 
     #[allow(improper_ctypes_definitions)]
-    type UpdateFuncT = extern "C" fn(&mut dyn base::Context) -> ();
+    type UpdateFuncT = extern "C" fn(c: &mut dyn base::Context, state: &mut PersistWrapper) -> ();
+
+    #[allow(improper_ctypes_definitions)]
+    type CreateFuncT = extern "C" fn() -> PersistWrapper;
 
     pub struct Worker {
         update_func: UpdateFuncT,
+        create_func: CreateFuncT,
         #[expect(unused)]
         lib: libloading::Library,
         creation_time: SystemTime,
@@ -51,27 +57,34 @@ mod wrapper {
                 let lib = libloading::Library::new(Self::path()).unwrap();
                 let symb: libloading::Symbol<UpdateFuncT> = lib.get(b"hot_update").unwrap();
                 let update_func = *symb.into_raw();
+                let symb: libloading::Symbol<CreateFuncT> = lib.get(b"hot_create").unwrap();
+                let create_func = *symb.into_raw();
                 Self {
                     lib,
                     update_func,
+                    create_func,
                     creation_time: Self::creation_time(),
                 }
             }
         }
 
-        pub fn update(&mut self, context: &mut dyn base::Context) {
-            (self.update_func)(context)
+        pub fn update(&mut self, context: &mut dyn base::Context, state: &mut PersistWrapper) {
+            (self.update_func)(context, state)
         }
     }
 
     pub struct WorkerWrapper {
         inner: Option<Worker>,
+        state: PersistWrapper,
     }
 
     impl WorkerWrapper {
         pub fn new() -> Self {
+            let inner = Worker::new();
+            let state = (inner.create_func)();
             Self {
                 inner: Some(Worker::new()),
+                state,
             }
         }
 
@@ -89,22 +102,27 @@ mod wrapper {
         pub fn update(&mut self, context: &mut dyn base::Context) {
             self.refresh();
             let worker = self.inner.as_mut().unwrap();
-            worker.update(context);
+            let state = &mut self.state;
+            worker.update(context, state);
         }
     }
 }
 
 #[cfg(feature = "staticlink")]
 mod wrapper {
-    pub struct WorkerWrapper {}
+    pub struct WorkerWrapper {
+        state: worker::PersistentState,
+    }
 
     impl WorkerWrapper {
         pub fn new() -> Self {
-            Self {}
+            Self {
+                state: worker::PersistentState::new(),
+            }
         }
 
         pub fn update(&mut self, context: &mut dyn base::Context) {
-            worker::update(context);
+            worker::update(context, &mut self.state);
         }
     }
 }

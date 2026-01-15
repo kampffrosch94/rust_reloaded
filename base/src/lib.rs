@@ -13,7 +13,24 @@ pub enum Input {
 /// Wrapper for state that is persisted between reloads
 #[repr(C)]
 pub struct PersistWrapper {
-    pub ptr: *mut std::ffi::c_void,
+    pub ptr: *mut u8,
     pub size: usize,
     pub align: usize,
+}
+
+impl PersistWrapper {
+    pub fn new<T>(val: T) -> Self {
+        let size = size_of::<T>();
+        let align = align_of::<T>();
+        let boxed = Box::new(val);
+        let ptr = Box::into_raw(boxed) as *mut u8;
+        PersistWrapper { ptr, size, align }
+    }
+
+    pub unsafe fn ref_mut<T>(&mut self) -> &mut T {
+        assert_eq!(align_of::<T>(), self.align);
+        assert_eq!(size_of::<T>(), self.size);
+        let ptr = self.ptr as *mut T;
+        unsafe { &mut *ptr }
+    }
 }
