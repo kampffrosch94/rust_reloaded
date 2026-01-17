@@ -27,6 +27,7 @@ impl PersistWrapper {
         PersistWrapper { ptr, size, align }
     }
 
+    /// SAFETY: You may only get the type out you put in.
     pub unsafe fn ref_mut<T>(&mut self) -> &mut T {
         assert_eq!(align_of::<T>(), self.align);
         assert_eq!(size_of::<T>(), self.size);
